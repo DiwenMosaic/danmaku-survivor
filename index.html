@@ -817,11 +817,23 @@
           <div class="char-grid" id="char-grid"></div>
 
           <button class="primary-btn" id="btn-start">开始游戏</button>
+          <button class="secondary-btn" id="btn-open-boss-select" style="border-color:rgba(255,64,129,0.55); color:#ffb3cc;">⚔ 直接挑战 Boss</button>
           <button class="secondary-btn" id="btn-open-upgrades">✨ 永久强化</button>
           <div class="hint-line">
             鼠标 / 触屏引导移动 · 传统纵版正上方射击 + 擦弹判定<br>
             点击右上角 <strong>压测2000</strong> 可立即测试极限弹幕帧率
           </div>
+        </div>
+      </div>
+
+      <!-- Direct Boss Challenge Selector Overlay -->
+      <div class="overlay hidden" id="overlay-boss-select">
+        <div class="card-panel">
+          <div style="font-size:12px; color:#ff4081; font-weight:800; letter-spacing:0.12em;">BOSS CHALLENGE</div>
+          <div id="boss-select-title" style="font-size:21px; font-weight:900; margin:2px 0 6px;">选择要挑战的 Boss</div>
+          <div id="boss-select-sub" class="subtitle" style="margin-bottom:10px;">直接跳过道中与选定 Boss 交战</div>
+          <div class="upgrade-grid" id="boss-select-grid" style="max-height:50vh;"></div>
+          <button class="secondary-btn" id="btn-close-boss-select">返回首页</button>
         </div>
       </div>
 
@@ -991,19 +1003,28 @@
       E_CRIMSON: 4,   // 敌方标准弹（绯红）
       E_ORANGE: 5,    // 敌方扩散弹（霓虹橙）
       E_MAGENTA: 6,   // 敌方螺旋弹幕海（艳品红）
-      E_ACID_PINK: 7, // 敌方狙击弹（高亮粉）
+      E_ACID_PINK: 7,    // 敌方狙击弹（高亮粉）
+      E_HEAVY_CYAN: 8,   // 大型不可消除雷光球
+      E_HEAVY_VIOLET: 9, // 大型不可消除幻紫球
+      E_HEAVY_SOLAR: 10, // 大型不可消除日冕球
+      E_HEAVY_SAKURA: 11,// 大型不可消除夜樱球
     };
+    const BULLET_FLAG_LARGE_UNBLOCKABLE = 4; // bit 2: 大型重弹，不可被护身召唤物消除
 
     // 弹幕视觉配置（用于预渲染离屏精灵图集）
     const BULLET_SPECS = [
-      { color: '#00f5ff', core: '#e8ffff', size: 22, r: 5.5, player: true },  // P_CYAN
-      { color: '#76ff03', core: '#f4ffe3', size: 24, r: 6.5, player: true },  // P_LIME
-      { color: '#ffd600', core: '#fffde7', size: 24, r: 6.5, player: true },  // P_GOLD
-      { color: '#b388ff', core: '#f5eeff', size: 26, r: 7.5, player: true },  // P_VIOLET
-      { color: '#ff1744', core: '#ffe6ea', size: 20, r: 5.2, player: false }, // E_CRIMSON
-      { color: '#ff6d00', core: '#fff1e0', size: 20, r: 5.0, player: false }, // E_ORANGE
-      { color: '#ff00aa', core: '#ffe6f7', size: 20, r: 4.8, player: false }, // E_MAGENTA
-      { color: '#ff4081', core: '#fff0f5', size: 22, r: 5.6, player: false }, // E_ACID_PINK
+      { color: '#00f5ff', core: '#e8ffff', size: 22, r: 5.5, player: true },   // P_CYAN
+      { color: '#76ff03', core: '#f4ffe3', size: 24, r: 6.5, player: true },   // P_LIME
+      { color: '#ffd600', core: '#fffde7', size: 24, r: 6.5, player: true },   // P_GOLD
+      { color: '#b388ff', core: '#f5eeff', size: 26, r: 7.5, player: true },   // P_VIOLET
+      { color: '#ff1744', core: '#ffe6ea', size: 20, r: 5.2, player: false },  // E_CRIMSON
+      { color: '#ff6d00', core: '#fff1e0', size: 20, r: 5.0, player: false },  // E_ORANGE
+      { color: '#ff00aa', core: '#ffe6f7', size: 20, r: 4.8, player: false },  // E_MAGENTA
+      { color: '#ff4081', core: '#fff0f5', size: 22, r: 5.6, player: false },  // E_ACID_PINK
+      { color: '#00e5ff', core: '#ffffff', size: 54, r: 19, player: false, heavy: true }, // E_HEAVY_CYAN
+      { color: '#b388ff', core: '#ffffff', size: 58, r: 21, player: false, heavy: true }, // E_HEAVY_VIOLET
+      { color: '#ff6d00', core: '#fffde7', size: 60, r: 22, player: false, heavy: true }, // E_HEAVY_SOLAR
+      { color: '#ff4081', core: '#fff0f5', size: 62, r: 23, player: false, heavy: true }, // E_HEAVY_SAKURA
     ];
 
     // =========================================================================
@@ -1467,8 +1488,17 @@
           // 纯白亮核确保弹幕海重叠时仍能一眼辨认边界
           g.fillStyle = spec.core;
           g.beginPath();
-          g.arc(cx, cy, spec.r * 0.48, 0, Math.PI * 2);
+          g.arc(cx, cy, spec.r * (spec.heavy ? 0.56 : 0.48), 0, Math.PI * 2);
           g.fill();
+
+          // 大型不可消除重弹：醒目高亮描边环
+          if (spec.heavy) {
+            g.strokeStyle = '#ffffff';
+            g.lineWidth = 2.4;
+            g.beginPath();
+            g.arc(cx, cy, spec.r * 0.92, 0, Math.PI * 2);
+            g.stroke();
+          }
 
           this.bullets.push(c);
         }
@@ -1873,9 +1903,10 @@
           const a = p.skillState.orbitAngle + (Math.PI * 2 * i) / count;
           const ox = p.x + Math.cos(a) * rad;
           const oy = p.y + Math.sin(a) * rad;
-          // 清除附近敌方弹幕（后期构筑核心生存技）
+          // 清除附近敌方弹幕（跳过大型不可消除重弹）
           for (let bi = ctx.bullets.count - 1; bi >= 0; bi--) {
             if (ctx.bullets.owner[bi] !== 1) continue;
+            if ((ctx.bullets.flags[bi] & BULLET_FLAG_LARGE_UNBLOCKABLE) !== 0) continue;
             const dx = ctx.bullets.x[bi] - ox;
             const dy = ctx.bullets.y[bi] - oy;
             if (dx * dx + dy * dy < 576) { // 24^2
@@ -2161,26 +2192,47 @@
         radius: 30,
         shape: 'wing',
         fireInterval: 0.25,
-        beamInterval: 4.2,
+        beamInterval: 3.6,
         fireCurtain(b, ctx, bullets) {
-          // 羽毛扇形变速散弹
+          // 三阶段轮换：羽扇变速散弹 / 大型不可消除雷光球 / 双翼快慢齐射
+          const phase = ((b.age / 4.2) | 0) % 3;
           const base = Math.atan2(ctx.player.y - b.y, ctx.player.x - b.x);
-          for (let s = -4; s <= 4; s++) {
-            const a = base + s * 0.16;
-            const spd = 165 - Math.abs(s) * 14;
-            bullets.spawn(b.x, b.y, Math.cos(a) * spd, Math.sin(a) * spd, BULLET_KIND.E_ACID_PINK, 10, 6.8, 0, 0);
-          }
-          const sideA = b.age * 1.9;
-          for (let k = 0; k < 6; k++) {
-            const a = sideA + (Math.PI * 2 * k) / 6;
-            bullets.spawn(b.x, b.y, Math.cos(a) * 90, Math.sin(a) * 90, BULLET_KIND.E_ORANGE, 9, 8.0, 0, 0);
+          if (phase === 0) {
+            for (let s = -4; s <= 4; s++) {
+              const a = base + s * 0.16;
+              const spd = 170 - Math.abs(s) * 14;
+              bullets.spawn(b.x, b.y, Math.cos(a) * spd, Math.sin(a) * spd, BULLET_KIND.E_ACID_PINK, 10, 6.8, 0, 0);
+            }
+            for (let k = 0; k < 6; k++) {
+              const a = b.age * 1.9 + (Math.PI * 2 * k) / 6;
+              bullets.spawn(b.x, b.y, Math.cos(a) * 90, Math.sin(a) * 90, BULLET_KIND.E_ORANGE, 9, 8.0, 0, 0);
+            }
+          } else if (phase === 1) {
+            if (((b.age * 4) | 0) % 4 === 0) {
+              for (let s = -1; s <= 1; s++) {
+                const a = base + s * 0.34;
+                bullets.spawn(b.x, b.y, Math.cos(a) * 112, Math.sin(a) * 112, BULLET_KIND.E_HEAVY_CYAN, 18, 9.5, 0, BULLET_FLAG_LARGE_UNBLOCKABLE);
+              }
+            }
+            for (let k = 0; k < 8; k++) {
+              const a = -b.age * 1.5 + (Math.PI * 2 * k) / 8;
+              bullets.spawn(b.x, b.y, Math.cos(a) * 125, Math.sin(a) * 125, BULLET_KIND.E_CRIMSON, 9, 7.5, 0, 0);
+            }
+          } else {
+            for (const side of [-1, 1]) {
+              const ox = b.x + side * 42;
+              for (let s = 0; s < 3; s++) {
+                const a = Math.PI * 0.5 + side * 0.25 + (s - 1) * 0.22 + Math.sin(b.age * 3) * 0.15;
+                bullets.spawn(ox, b.y, Math.cos(a) * (105 + s * 32), Math.sin(a) * (105 + s * 32), BULLET_KIND.E_MAGENTA, 10, 7.2, 0, 0);
+              }
+            }
           }
         },
         spawnBeams(b, ctx, lasers) {
-          // 三束追踪斜角雷光
+          // 5 束追踪斜角雷光
           const base = Math.atan2(ctx.player.y - b.y, ctx.player.x - b.x);
-          for (let s = -1; s <= 1; s++) {
-            lasers.push({ x: b.x, y: b.y, angle: base + s * 0.28, width: 15, warn: 1.0, active: 0.4, color: '#ff80ab' });
+          for (let s = -2; s <= 2; s++) {
+            lasers.push({ x: b.x, y: b.y, angle: base + s * 0.22, width: 15, warn: 1.0, active: 0.42, color: '#00e5ff' });
           }
         },
       },
@@ -2193,22 +2245,46 @@
         radius: 34,
         shape: 'kaleido',
         fireInterval: 0.17,
-        beamInterval: 4.5,
+        beamInterval: 3.7,
         fireCurtain(b, ctx, bullets) {
-          // 正反双层花瓣万花筒
-          const arms = 5;
-          for (let i = 0; i < arms; i++) {
-            const a1 = b.age * 1.6 + (Math.PI * 2 * i) / arms;
-            const a2 = -b.age * 1.2 + (Math.PI * 2 * i) / arms;
-            bullets.spawn(b.x, b.y, Math.cos(a1) * 128, Math.sin(a1) * 128, BULLET_KIND.E_MAGENTA, 10, 7.6, 0, 0);
-            bullets.spawn(b.x, b.y, Math.cos(a2) * 92, Math.sin(a2) * 92, BULLET_KIND.E_CRIMSON, 10, 8.8, 0, 0);
+          // 三阶段轮换：反旋花瓣万花筒 / 幻紫大型重弹环 / 双涡旋自机狙
+          const phase = ((b.age / 4.0) | 0) % 3;
+          if (phase === 0) {
+            const arms = 5;
+            for (let i = 0; i < arms; i++) {
+              const a1 = b.age * 1.7 + (Math.PI * 2 * i) / arms;
+              const a2 = -b.age * 1.3 + (Math.PI * 2 * i) / arms;
+              bullets.spawn(b.x, b.y, Math.cos(a1) * 132, Math.sin(a1) * 132, BULLET_KIND.E_MAGENTA, 10, 7.6, 0, 0);
+              bullets.spawn(b.x, b.y, Math.cos(a2) * 90, Math.sin(a2) * 90, BULLET_KIND.E_CRIMSON, 10, 8.8, 0, 0);
+            }
+          } else if (phase === 1) {
+            if (((b.age * 6) | 0) % 6 === 0) {
+              for (let k = 0; k < 6; k++) {
+                const a = b.age * 0.8 + (Math.PI * 2 * k) / 6;
+                bullets.spawn(b.x, b.y, Math.cos(a) * 86, Math.sin(a) * 86, BULLET_KIND.E_HEAVY_VIOLET, 20, 10.5, 0, BULLET_FLAG_LARGE_UNBLOCKABLE);
+              }
+            }
+            const a = b.age * 3.1;
+            for (let k = 0; k < 4; k++) {
+              const ang = a + (Math.PI / 2) * k;
+              bullets.spawn(b.x, b.y, Math.cos(ang) * 145, Math.sin(ang) * 145, BULLET_KIND.E_ORANGE, 9, 7.2, 0, 0);
+            }
+          } else {
+            const aim = Math.atan2(ctx.player.y - b.y, ctx.player.x - b.x);
+            for (let s = -2; s <= 2; s++) {
+              const a = aim + s * 0.14;
+              bullets.spawn(b.x, b.y, Math.cos(a) * (150 + Math.abs(s) * 18), Math.sin(a) * (150 + Math.abs(s) * 18), BULLET_KIND.E_ACID_PINK, 10, 6.8, 0, 0);
+            }
           }
         },
         spawnBeams(b, ctx, lasers) {
-          // X 型交错光刃阵列
-          lasers.push({ x: WORLD_W * 0.5, y: b.y, angle: Math.PI * 0.32, width: 16, warn: 1.1, active: 0.42, color: '#ff00aa' });
-          lasers.push({ x: WORLD_W * 0.5, y: b.y, angle: Math.PI * 0.68, width: 16, warn: 1.1, active: 0.42, color: '#ff00aa' });
-          lasers.push({ x: 0, y: 520 + Math.sin(b.age) * 100, angle: 0, width: 16, warn: 1.1, active: 0.42, color: '#b388ff' });
+          // 6 道 X 型交错光刃与横向封锁线
+          lasers.push({ x: WORLD_W * 0.5, y: b.y, angle: Math.PI * 0.28, width: 16, warn: 1.05, active: 0.42, color: '#ff00aa' });
+          lasers.push({ x: WORLD_W * 0.5, y: b.y, angle: Math.PI * 0.72, width: 16, warn: 1.05, active: 0.42, color: '#ff00aa' });
+          lasers.push({ x: WORLD_W * 0.5, y: b.y, angle: Math.PI * 0.40, width: 14, warn: 1.15, active: 0.42, color: '#b388ff' });
+          lasers.push({ x: WORLD_W * 0.5, y: b.y, angle: Math.PI * 0.60, width: 14, warn: 1.15, active: 0.42, color: '#b388ff' });
+          lasers.push({ x: 0, y: 470, angle: 0, width: 16, warn: 1.1, active: 0.42, color: '#b388ff' });
+          lasers.push({ x: 0, y: 690, angle: 0, width: 16, warn: 1.1, active: 0.42, color: '#ff00aa' });
         },
       },
       {
@@ -2220,22 +2296,46 @@
         radius: 35,
         shape: 'solar',
         fireInterval: 0.24,
-        beamInterval: 4.1,
+        beamInterval: 3.4,
         fireCurtain(b, ctx, bullets) {
-          // 日冕快慢交替爆裂波
-          const arms = 14;
-          const phase = b.age * 1.05;
-          for (let i = 0; i < arms; i++) {
-            const a = phase + (Math.PI * 2 * i) / arms;
-            const waveSpd = 88 + Math.sin(i * 3 + b.age * 4) * 52;
-            bullets.spawn(b.x, b.y, Math.cos(a) * waveSpd, Math.sin(a) * waveSpd, BULLET_KIND.E_ORANGE, 10, 8.2, 0, 0);
+          // 三阶段轮换：日冕正弦波 / 大型曜金日冕重弹环 / 快慢双层交替爆裂
+          const phase = ((b.age / 3.8) | 0) % 3;
+          if (phase === 0) {
+            const arms = 14;
+            for (let i = 0; i < arms; i++) {
+              const a = b.age * 1.1 + (Math.PI * 2 * i) / arms;
+              const waveSpd = 90 + Math.sin(i * 3 + b.age * 4) * 56;
+              bullets.spawn(b.x, b.y, Math.cos(a) * waveSpd, Math.sin(a) * waveSpd, BULLET_KIND.E_ORANGE, 10, 8.2, 0, 0);
+            }
+          } else if (phase === 1) {
+            if (((b.age * 4) | 0) % 4 === 0) {
+              const arms = 8;
+              for (let i = 0; i < arms; i++) {
+                const a = b.age * 0.65 + (Math.PI * 2 * i) / arms;
+                bullets.spawn(b.x, b.y, Math.cos(a) * 92, Math.sin(a) * 92, BULLET_KIND.E_HEAVY_SOLAR, 22, 10.5, 0, BULLET_FLAG_LARGE_UNBLOCKABLE);
+              }
+            }
+            const aim = Math.atan2(ctx.player.y - b.y, ctx.player.x - b.x);
+            for (let s = -2; s <= 2; s++) {
+              const a = aim + s * 0.2;
+              bullets.spawn(b.x, b.y, Math.cos(a) * 162, Math.sin(a) * 162, BULLET_KIND.E_CRIMSON, 10, 6.8, 0, 0);
+            }
+          } else {
+            const arms = 16;
+            for (let i = 0; i < arms; i++) {
+              const a = -b.age * 0.9 + (Math.PI * 2 * i) / arms;
+              const spd = i % 2 === 0 ? 158 : 76;
+              bullets.spawn(b.x, b.y, Math.cos(a) * spd, Math.sin(a) * spd, i % 2 === 0 ? BULLET_KIND.E_ORANGE : BULLET_KIND.E_MAGENTA, 10, 8.6, 0, 0);
+            }
           }
         },
         spawnBeams(b, ctx, lasers) {
-          // 横向双层日冕扫描线
-          const ys = [360, 560, 740];
-          ys.forEach((ly) => {
-            lasers.push({ x: 0, y: ly + (Math.random() - 0.5) * 60, angle: 0, width: 20, warn: 1.15, active: 0.44, color: '#ff6d00' });
+          // 6 道横纵日冕牢笼光束
+          [340, 560, 760].forEach((ly) => {
+            lasers.push({ x: 0, y: ly + (Math.random() - 0.5) * 40, angle: 0, width: 19, warn: 1.1, active: 0.44, color: '#ff6d00' });
+          });
+          [110, 270, 430].forEach((lx) => {
+            lasers.push({ x: lx, y: 0, angle: Math.PI / 2, width: 17, warn: 1.15, active: 0.44, color: '#ffd600' });
           });
         },
       },
@@ -2248,22 +2348,48 @@
         radius: 34,
         shape: 'butterfly',
         fireInterval: 0.15,
-        beamInterval: 4.0,
+        beamInterval: 3.3,
         fireCurtain(b, ctx, bullets) {
-          // 蝴蝶双翼对称交错弹幕
-          const n = 5;
-          for (let i = 0; i < n; i++) {
-            const spread = 0.22 + Math.sin(b.age * 2.2) * 0.45 + i * 0.19;
-            const spd = 80 + i * 24;
-            bullets.spawn(b.x, b.y, Math.cos(Math.PI * 0.5 + spread) * spd, Math.sin(Math.PI * 0.5 + spread) * spd, BULLET_KIND.E_ACID_PINK, 10, 8.0, 0, 0);
-            bullets.spawn(b.x, b.y, Math.cos(Math.PI * 0.5 - spread) * spd, Math.sin(Math.PI * 0.5 - spread) * spd, BULLET_KIND.E_MAGENTA, 10, 8.0, 0, 0);
+          // 三阶段轮换：蝶翼交错丝带 / 双螺旋夜樱重弹+星爆环 / 高速扇形绝杀幕
+          const phase = ((b.age / 3.8) | 0) % 3;
+          if (phase === 0) {
+            const n = 5;
+            for (let i = 0; i < n; i++) {
+              const spread = 0.22 + Math.sin(b.age * 2.2) * 0.45 + i * 0.19;
+              const spd = 82 + i * 25;
+              bullets.spawn(b.x, b.y, Math.cos(Math.PI * 0.5 + spread) * spd, Math.sin(Math.PI * 0.5 + spread) * spd, BULLET_KIND.E_ACID_PINK, 10, 8.0, 0, 0);
+              bullets.spawn(b.x, b.y, Math.cos(Math.PI * 0.5 - spread) * spd, Math.sin(Math.PI * 0.5 - spread) * spd, BULLET_KIND.E_MAGENTA, 10, 8.0, 0, 0);
+            }
+          } else if (phase === 1) {
+            if (((b.age * 6) | 0) % 6 === 0) {
+              for (const dir of [-1, 1]) {
+                const a = Math.PI * 0.5 + Math.sin(b.age * 1.9) * 0.85 * dir;
+                bullets.spawn(b.x, b.y, Math.cos(a) * 96, Math.sin(a) * 96, BULLET_KIND.E_HEAVY_SAKURA, 24, 10.5, 0, BULLET_FLAG_LARGE_UNBLOCKABLE);
+              }
+            }
+            for (let k = 0; k < 6; k++) {
+              const a = b.age * 2.3 + (Math.PI * 2 * k) / 6;
+              bullets.spawn(b.x, b.y, Math.cos(a) * 128, Math.sin(a) * 128, BULLET_KIND.E_CRIMSON, 10, 7.6, 0, 0);
+            }
+          } else {
+            const aim = Math.atan2(ctx.player.y - b.y, ctx.player.x - b.x);
+            for (let s = -3; s <= 3; s++) {
+              const a = aim + s * 0.15;
+              const spd = 115 + (3 - Math.abs(s)) * 22;
+              bullets.spawn(b.x, b.y, Math.cos(a) * spd, Math.sin(a) * spd, s % 2 === 0 ? BULLET_KIND.E_MAGENTA : BULLET_KIND.E_ACID_PINK, 10, 7.0, 0, 0);
+            }
           }
         },
         spawnBeams(b, ctx, lasers) {
-          // 两侧夹击贯穿线
-          lasers.push({ x: 110, y: 0, angle: Math.PI * 0.46, width: 16, warn: 1.1, active: 0.44, color: '#ff80ab' });
-          lasers.push({ x: WORLD_W - 110, y: 0, angle: Math.PI * 0.54, width: 16, warn: 1.1, active: 0.44, color: '#ff80ab' });
-          lasers.push({ x: b.x, y: b.y, angle: Math.PI * 0.5, width: 22, warn: 1.25, active: 0.46, color: '#ff1744' });
+          // 8 道终幕交错光束阵（两侧夹击 + 斜角十字 + 中央主炮）
+          lasers.push({ x: 95, y: 0, angle: Math.PI * 0.45, width: 16, warn: 1.05, active: 0.44, color: '#ff80ab' });
+          lasers.push({ x: WORLD_W - 95, y: 0, angle: Math.PI * 0.55, width: 16, warn: 1.05, active: 0.44, color: '#ff80ab' });
+          lasers.push({ x: b.x, y: b.y, angle: Math.PI * 0.5, width: 24, warn: 1.2, active: 0.48, color: '#ff1744' });
+          lasers.push({ x: b.x, y: b.y, angle: Math.PI * 0.30, width: 14, warn: 1.1, active: 0.44, color: '#b388ff' });
+          lasers.push({ x: b.x, y: b.y, angle: Math.PI * 0.70, width: 14, warn: 1.1, active: 0.44, color: '#b388ff' });
+          lasers.push({ x: 0, y: 420, angle: 0, width: 16, warn: 1.15, active: 0.42, color: '#ff00aa' });
+          lasers.push({ x: 0, y: 620, angle: 0, width: 16, warn: 1.15, active: 0.42, color: '#ff00aa' });
+          lasers.push({ x: 0, y: 800, angle: 0, width: 16, warn: 1.15, active: 0.42, color: '#ff80ab' });
         },
       },
     ];
@@ -2427,7 +2553,7 @@
       }
 
       hideAllOverlays() {
-        ['overlay-start', 'overlay-upgrades', 'overlay-chest', 'overlay-levelup', 'overlay-pause', 'overlay-gameover'].forEach((id) => {
+        ['overlay-start', 'overlay-boss-select', 'overlay-upgrades', 'overlay-chest', 'overlay-levelup', 'overlay-pause', 'overlay-gameover'].forEach((id) => {
           document.getElementById(id).classList.add('hidden');
         });
       }
@@ -2509,6 +2635,16 @@
         document.getElementById('btn-start').addEventListener('click', () => this.startGame());
         document.getElementById('btn-restart').addEventListener('click', () => this.startGame());
         document.getElementById('btn-restart-pause').addEventListener('click', () => this.startGame());
+        document.getElementById('btn-open-boss-select').addEventListener('click', () => {
+          sfx.unlock();
+          this.renderBossSelectUI();
+          document.getElementById('overlay-start').classList.add('hidden');
+          document.getElementById('overlay-boss-select').classList.remove('hidden');
+        });
+        document.getElementById('btn-close-boss-select').addEventListener('click', () => {
+          document.getElementById('overlay-boss-select').classList.add('hidden');
+          document.getElementById('overlay-start').classList.remove('hidden');
+        });
         document.getElementById('btn-open-upgrades').addEventListener('click', () => {
           sfx.unlock();
           this.renderUpgradesUI();
@@ -2577,6 +2713,9 @@
           this.buildCharSelectUI();
           if (!document.getElementById('overlay-upgrades').classList.contains('hidden')) {
             this.renderUpgradesUI();
+          }
+          if (!document.getElementById('overlay-boss-select').classList.contains('hidden')) {
+            this.renderBossSelectUI();
           }
           if (this.mode === 'LEVELUP' && this._currentChoices) {
             this.renderLevelUpChoices(this._currentChoices);
@@ -2653,7 +2792,11 @@
         const goldBanner = startPanel.querySelector('.gold-banner');
         goldBanner.firstChild.textContent = en ? '💰 Gold: ' : '💰 持有金钱：';
         document.getElementById('btn-start').textContent = en ? 'Start Game' : '开始游戏';
+        document.getElementById('btn-open-boss-select').textContent = en ? '⚔ Boss Challenge' : '⚔ 直接挑战 Boss';
         document.getElementById('btn-open-upgrades').textContent = en ? '✨ Meta Upgrades' : '✨ 永久强化';
+        document.getElementById('boss-select-title').textContent = en ? 'Choose a Boss' : '选择要挑战的 Boss';
+        document.getElementById('boss-select-sub').textContent = en ? 'Jump straight into battle with any boss' : '直接跳过道中与选定 Boss 交战';
+        document.getElementById('btn-close-boss-select').textContent = en ? 'Back to Home' : '返回首页';
         startPanel.querySelector('.hint-line').innerHTML = en
           ? 'Mouse / Touch to guide · Vertical auto-fire + Graze<br>Tap <strong>Test 2K</strong> to stress-test 2000 bullets'
           : '鼠标 / 触屏引导移动 · 传统纵版正上方射击 + 擦弹判定<br>点击右上角 <strong>压测2000</strong> 可立即测试极限弹幕帧率';
@@ -3301,6 +3444,52 @@
           document.getElementById('boss-hud').classList.remove('show');
           this.showPhaseBanner(tText(`✔ 击破 ${tBossName(mb.def)}！敌军生命等级提升至 Tier ${this.enemyHpTier + 1}`, `✔ ${tBossName(mb.def)} Defeated! Enemy HP Tier ${this.enemyHpTier + 1}`));
         }
+      }
+
+      renderBossSelectUI() {
+        const grid = document.getElementById('boss-select-grid');
+        grid.innerHTML = '';
+        BOSS_DEFS.forEach((def, idx) => {
+          const item = document.createElement('div');
+          item.className = 'upgrade-item';
+          item.style.borderColor = `${def.color}66`;
+          item.innerHTML = `
+            <div class="upgrade-head">
+              <span style="color:${def.color};">${idx + 1}. ${tBossName(def)}</span>
+            </div>
+            <div class="upgrade-desc">HP ${def.baseHp.toLocaleString()}</div>
+            <button class="upgrade-buy" style="border-color:${def.color}88; background:${def.color}22; color:#fff;">${tText('立即挑战', 'Fight Now')}</button>
+          `;
+          item.querySelector('.upgrade-buy').addEventListener('click', () => {
+            this.startBossChallenge(idx);
+          });
+          grid.appendChild(item);
+        });
+      }
+
+      startBossChallenge(bossIdx) {
+        this.startGame();
+        this.bossDefeatCount = bossIdx;
+        this.bossTimer = 9999; // 直战模式中立即进入所选 Boss
+        const def = BOSS_DEFS[bossIdx % BOSS_DEFS.length];
+        const hp = def.baseHp;
+        this.majorBoss = {
+          def,
+          x: WORLD_W * 0.5,
+          y: -70,
+          targetY: 175,
+          hp,
+          maxHp: hp,
+          age: 0,
+          fireTimer: 0.7,
+          beamTimer: 2.0,
+          flash: 0,
+        };
+        this.bossState = 'ENTER';
+        document.getElementById('boss-name').textContent = `Lv.1 ${tBossName(def)}`;
+        document.getElementById('boss-hp-fill').style.width = '100%';
+        document.getElementById('boss-hp-text').textContent = `${hp} / ${hp}`;
+        document.getElementById('boss-hud').classList.add('show');
       }
 
       triggerGameOver() {
