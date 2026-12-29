@@ -669,6 +669,53 @@
       font-size: 12px;
       color: #fff3c4;
     }
+
+    .char-card.locked {
+      opacity: 0.78;
+      border-style: dashed;
+      border-color: rgba(255, 214, 0, 0.45);
+    }
+    .char-lock {
+      margin-top: 3px;
+      font-size: 10px;
+      font-weight: 700;
+      color: #ffe57f;
+    }
+
+    #boss-hud {
+      position: absolute;
+      top: 72px;
+      left: 14px;
+      right: 14px;
+      z-index: 5;
+      pointer-events: none;
+      display: none;
+    }
+    #boss-hud.show { display: block; }
+    .boss-name-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 11px;
+      font-weight: 800;
+      color: #ffd6e6;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      margin-bottom: 3px;
+    }
+    .boss-hp-track {
+      height: 8px;
+      width: 100%;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(255, 64, 129, 0.65);
+      overflow: hidden;
+    }
+    .boss-hp-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #ff1744, #ff4081, #ffd600);
+      transition: width 0.08s linear;
+    }
   </style>
 </head>
 <body>
@@ -739,6 +786,16 @@
               <span id="hp-text">100/100</span>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div id="boss-hud">
+        <div class="boss-name-row">
+          <span id="boss-name">BOSS</span>
+          <span id="boss-hp-text" style="font-variant-numeric:tabular-nums;">0 / 0</span>
+        </div>
+        <div class="boss-hp-track">
+          <div class="boss-hp-fill" id="boss-hp-fill"></div>
         </div>
       </div>
 
@@ -965,15 +1022,19 @@
     }
 
     function loadSaveData() {
-      const fallback = { gold: 0, spentGold: 0, upgrades: {} };
+      const fallback = { gold: 0, spentGold: 0, upgrades: {}, unlockedChars: ['shrine_maiden'] };
       try {
         const raw = localStorage.getItem(SAVE_KEY);
         if (!raw) return fallback;
         const parsed = JSON.parse(raw);
+        const unlocked = Array.isArray(parsed.unlockedChars) && parsed.unlockedChars.length > 0
+          ? Array.from(new Set(['shrine_maiden', ...parsed.unlockedChars]))
+          : ['shrine_maiden'];
         return {
           gold: Math.max(0, Number(parsed.gold) || 0),
           spentGold: Math.max(0, Number(parsed.spentGold) || 0),
           upgrades: parsed.upgrades && typeof parsed.upgrades === 'object' ? parsed.upgrades : {},
+          unlockedChars: unlocked,
         };
       } catch (e) {
         return fallback;
@@ -1051,6 +1112,12 @@
       nova() {
         this.beep(220, 0.28, 'sine', 0.09, 55);
       }
+      laserWarn() {
+        this.beep(660, 0.14, 'sine', 0.04, 880);
+      }
+      laserFire() {
+        this.beep(190, 0.24, 'sawtooth', 0.065, 95);
+      }
       coin() {
         const now = performance.now();
         if (now - this.lastTick < 45) return;
@@ -1079,6 +1146,7 @@
       {
         id: 'shrine_maiden',
         name: '绯樱巫女',
+        unlockPrice: 0,
         icon: '⛩️',
         desc: '阴阳子机 · 均衡',
         primaryColor: '#ff4081',
@@ -1161,6 +1229,7 @@
       {
         id: 'star_witch',
         name: '星屑魔导',
+        unlockPrice: 600,
         icon: '🧙',
         desc: '魔法阵 · 范围',
         primaryColor: '#b388ff',
@@ -1221,6 +1290,7 @@
       {
         id: 'lunar_knight',
         name: '月冕银骑士',
+        unlockPrice: 600,
         icon: '🛡️',
         desc: '护卫环 · 生存',
         primaryColor: '#76ff03',
@@ -1700,7 +1770,7 @@
       icon: '💎',
       color: '#76ff03',
       maxLevel: 4,
-      describe: (lvl) => `主弹幕伤害 +20% 且穿透次数 +${lvl}`,
+      describe: (lvl) => `主弹幕伤害 +${lvl * 20}% 且穿透次数 +${lvl}`,
       onAcquire: (p, lvl) => { p.pierceBonus = lvl; p.dmgBonusMul = 1 + lvl * 0.2; },
     });
 
@@ -1725,7 +1795,7 @@
               p.x, p.y,
               Math.cos(ang) * 280, Math.sin(ang) * 280,
               BULLET_KIND.P_GOLD,
-              24 * p.dmgMul, 3.2, 1, 1 // flags=1 homing
+              24 * p.dmgMul * p.globalDmgMul, 3.2, 1, 1 // flags=1 homing
             );
           }
         }
@@ -1766,7 +1836,7 @@
             const dy = ctx.enemies.y[ei] - oy;
             const rr = ctx.enemies.r[ei] + 15;
             if (dx * dx + dy * dy < rr * rr) {
-              ctx.damageEnemy(ei, (36 + lvl * 12) * dt * 4.5, false);
+              ctx.damageEnemy(ei, (36 + lvl * 12) * p.globalDmgMul * dt * 4.5, false);
             }
           }
         }
@@ -1793,7 +1863,7 @@
       },
     });
 
-    // 技能 6：星界新星（清弹 + 范围伤害）
+    // 技能 6：星界新星（清弹 + 范围伤害，频率已放慢一倍以强调走位与构筑平衡）
     registerSkill({
       id: 'nova_pulse',
       name: '湮灭新星',
@@ -1801,18 +1871,17 @@
       icon: '💥',
       color: '#ff4081',
       maxLevel: 5,
-      describe: (lvl) => `定期释放扩散冲击波，重创周围敌人并蒸发弹幕（半径 ${115 + lvl * 28}px）`,
-      onAcquire: (p) => { p.skillState.novaTimer = 0.6; p.skillState.novaWave = 0; },
+      describe: (lvl) => `约每 7.6s 释放冲击波蒸发敌弹（半径 ${115 + lvl * 28}px，基础伤害 ${42 + lvl * 22}）`,
+      onAcquire: (p) => { p.skillState.novaTimer = 1.2; p.skillState.novaWave = 0; },
       onUpdate: (p, dt, lvl, ctx) => {
         p.skillState.novaTimer = (p.skillState.novaTimer || 0) - dt;
         if (p.skillState.novaWave > 0) p.skillState.novaWave -= dt * 2.4;
         if (p.skillState.novaTimer <= 0) {
-          p.skillState.novaTimer = Math.max(1.5, 3.8 * p.cdMul);
+          p.skillState.novaTimer = Math.max(3.0, 7.6 * p.cdMul);
           const maxR = 115 + lvl * 28;
           p.skillState.novaMaxR = maxR;
           p.skillState.novaWave = 1.0;
           sfx.nova();
-          // 蒸发范围敌弹
           const maxR2 = maxR * maxR;
           for (let bi = ctx.bullets.count - 1; bi >= 0; bi--) {
             if (ctx.bullets.owner[bi] !== 1) continue;
@@ -1820,12 +1889,11 @@
             const dy = ctx.bullets.y[bi] - p.y;
             if (dx * dx + dy * dy <= maxR2) ctx.bullets.removeAt(bi);
           }
-          // 伤害范围敌人
           for (let ei = ctx.enemies.count - 1; ei >= 0; ei--) {
             const dx = ctx.enemies.x[ei] - p.x;
             const dy = ctx.enemies.y[ei] - p.y;
             if (dx * dx + dy * dy <= maxR2) {
-              ctx.damageEnemy(ei, (42 + lvl * 22) * p.dmgMul, true);
+              ctx.damageEnemy(ei, (42 + lvl * 22) * p.dmgMul * p.globalDmgMul, true);
             }
           }
         }
@@ -1866,14 +1934,14 @@
               p.x, p.y,
               Math.cos(ang) * 440, Math.sin(ang) * 440,
               BULLET_KIND.P_LIME,
-              18 * p.dmgMul, 1.9, 1, 0
+              18 * p.dmgMul * p.globalDmgMul, 1.9, 1, 0
             );
           }
         }
       },
     });
 
-    // 技能 8：能量护盾
+    // 技能 8：能量护盾（自动恢复速度已放慢一倍）
     registerSkill({
       id: 'aegis',
       name: '相位护盾',
@@ -1881,14 +1949,14 @@
       icon: '🛡️',
       color: '#00e5ff',
       maxLevel: 5,
-      describe: (lvl) => `护盾上限 +${30 + lvl * 20}，且每 6 秒自动充能恢复`,
+      describe: (lvl) => `护盾上限 ${lvl * 35}，自动回复 ${(1.5 + lvl * 1.25).toFixed(2)}/秒`,
       onAcquire: (p, lvl) => {
-        p.maxShield = lvl * 35;
+        p.maxShield = Math.max(p.maxShield, lvl * 35);
         p.shield = Math.min(p.maxShield, p.shield + 35);
       },
       onUpdate: (p, dt, lvl) => {
         if (p.shield < p.maxShield) {
-          p.shield = Math.min(p.maxShield, p.shield + dt * (3 + lvl * 2.5));
+          p.shield = Math.min(p.maxShield, p.shield + dt * (1.5 + lvl * 1.25));
         }
       },
     });
@@ -1933,7 +2001,7 @@
             const ex = ctx.enemies.x[ei];
             const ey = ctx.enemies.y[ei];
             arcs.push({ x1: p.x, y1: p.y, x2: ex, y2: ey, life: 1.0 });
-            ctx.damageEnemy(ei, (38 + lvl * 16) * p.dmgMul, true);
+            ctx.damageEnemy(ei, (38 + lvl * 16) * p.dmgMul * p.globalDmgMul, true);
           }
         }
       },
@@ -1955,6 +2023,197 @@
         ctx2d.restore();
       },
     });
+
+    // 技能 11：全局伤害强化（提升玩家所有技能与武器的伤害百分比）
+    registerSkill({
+      id: 'damage_amp',
+      name: '灵力增幅',
+      category: '攻击强化',
+      icon: '🔥',
+      color: '#ff6d00',
+      maxLevel: 5,
+      describe: (lvl) => `所有武器与技能伤害提升 +${lvl * 15}%`,
+      onAcquire: (p, lvl) => {
+        p.globalDmgMul = 1 + lvl * 0.15;
+      },
+    });
+
+    // =========================================================================
+    // 7.5 MAJOR BOSS DEFINITIONS (6 种形态各异的大型 Boss，含规律变速弹幕与贯穿预警激光)
+    // =========================================================================
+    const BOSS_DEFS = [
+      {
+        id: 'crimson_lotus',
+        name: '绯莲镜姬',
+        color: '#ff4081',
+        accent: '#ffd600',
+        baseHp: 2700,
+        radius: 30,
+        shape: 'lotus',
+        fireInterval: 0.21,
+        beamInterval: 4.4,
+        fireCurtain(b, ctx, bullets) {
+          // 双速莲华螺旋
+          const arms = 6;
+          const dir = ((b.age * 1.6) | 0) % 2 === 0 ? 1 : -1;
+          for (let i = 0; i < arms; i++) {
+            const a = (Math.PI * 2 * i) / arms + b.age * 1.35 * dir;
+            bullets.spawn(b.x, b.y, Math.cos(a) * 145, Math.sin(a) * 145, BULLET_KIND.E_MAGENTA, 10, 7.5, 0, 0);
+            bullets.spawn(b.x, b.y, Math.cos(a + 0.14) * 82, Math.sin(a + 0.14) * 82, BULLET_KIND.E_CRIMSON, 10, 9.0, 0, 0);
+          }
+        },
+        spawnBeams(b, ctx, lasers) {
+          // 十字贯穿预警激光
+          const base = Math.PI * 0.25 + (b.age * 0.35);
+          for (let i = 0; i < 4; i++) {
+            lasers.push({ x: b.x, y: b.y, angle: base + (Math.PI / 2) * i, width: 16, warn: 1.05, active: 0.42, color: '#ff4081' });
+          }
+        },
+      },
+      {
+        id: 'chrono_clock',
+        name: '星穹时钟',
+        color: '#ffd600',
+        accent: '#00f5ff',
+        baseHp: 3450,
+        radius: 32,
+        shape: 'clock',
+        fireInterval: 0.275,
+        beamInterval: 4.8,
+        fireCurtain(b, ctx, bullets) {
+          // 12 方向变速钟表轮
+          const arms = 12;
+          const offset = b.age * 0.8;
+          for (let i = 0; i < arms; i++) {
+            const a = offset + (Math.PI * 2 * i) / arms;
+            const spd = i % 2 === 0 ? 155 : 78;
+            const k = i % 2 === 0 ? BULLET_KIND.E_ORANGE : BULLET_KIND.E_MAGENTA;
+            bullets.spawn(b.x, b.y, Math.cos(a) * spd, Math.sin(a) * spd, k, 10, 8.5, 0, 0);
+          }
+        },
+        spawnBeams(b, ctx, lasers) {
+          // 竖向牢笼激光
+          const xs = [95, 210, 330, 445];
+          xs.forEach((lx) => {
+            lasers.push({ x: lx, y: 0, angle: Math.PI / 2, width: 18, warn: 1.15, active: 0.45, color: '#ffd600' });
+          });
+        },
+      },
+      {
+        id: 'azure_wing',
+        name: '苍雷天羽',
+        color: '#00e5ff',
+        accent: '#ff4081',
+        baseHp: 4140,
+        radius: 30,
+        shape: 'wing',
+        fireInterval: 0.25,
+        beamInterval: 4.2,
+        fireCurtain(b, ctx, bullets) {
+          // 羽毛扇形变速散弹
+          const base = Math.atan2(ctx.player.y - b.y, ctx.player.x - b.x);
+          for (let s = -4; s <= 4; s++) {
+            const a = base + s * 0.16;
+            const spd = 165 - Math.abs(s) * 14;
+            bullets.spawn(b.x, b.y, Math.cos(a) * spd, Math.sin(a) * spd, BULLET_KIND.E_ACID_PINK, 10, 6.8, 0, 0);
+          }
+          const sideA = b.age * 1.9;
+          for (let k = 0; k < 6; k++) {
+            const a = sideA + (Math.PI * 2 * k) / 6;
+            bullets.spawn(b.x, b.y, Math.cos(a) * 90, Math.sin(a) * 90, BULLET_KIND.E_ORANGE, 9, 8.0, 0, 0);
+          }
+        },
+        spawnBeams(b, ctx, lasers) {
+          // 三束追踪斜角雷光
+          const base = Math.atan2(ctx.player.y - b.y, ctx.player.x - b.x);
+          for (let s = -1; s <= 1; s++) {
+            lasers.push({ x: b.x, y: b.y, angle: base + s * 0.28, width: 15, warn: 1.0, active: 0.4, color: '#ff80ab' });
+          }
+        },
+      },
+      {
+        id: 'prism_kaleido',
+        name: '幻紫万华',
+        color: '#b388ff',
+        accent: '#ff00aa',
+        baseHp: 4860,
+        radius: 34,
+        shape: 'kaleido',
+        fireInterval: 0.17,
+        beamInterval: 4.5,
+        fireCurtain(b, ctx, bullets) {
+          // 正反双层花瓣万花筒
+          const arms = 5;
+          for (let i = 0; i < arms; i++) {
+            const a1 = b.age * 1.6 + (Math.PI * 2 * i) / arms;
+            const a2 = -b.age * 1.2 + (Math.PI * 2 * i) / arms;
+            bullets.spawn(b.x, b.y, Math.cos(a1) * 128, Math.sin(a1) * 128, BULLET_KIND.E_MAGENTA, 10, 7.6, 0, 0);
+            bullets.spawn(b.x, b.y, Math.cos(a2) * 92, Math.sin(a2) * 92, BULLET_KIND.E_CRIMSON, 10, 8.8, 0, 0);
+          }
+        },
+        spawnBeams(b, ctx, lasers) {
+          // X 型交错光刃阵列
+          lasers.push({ x: WORLD_W * 0.5, y: b.y, angle: Math.PI * 0.32, width: 16, warn: 1.1, active: 0.42, color: '#ff00aa' });
+          lasers.push({ x: WORLD_W * 0.5, y: b.y, angle: Math.PI * 0.68, width: 16, warn: 1.1, active: 0.42, color: '#ff00aa' });
+          lasers.push({ x: 0, y: 520 + Math.sin(b.age) * 100, angle: 0, width: 16, warn: 1.1, active: 0.42, color: '#b388ff' });
+        },
+      },
+      {
+        id: 'solar_corona',
+        name: '曜金日冕',
+        color: '#ff6d00',
+        accent: '#ffd600',
+        baseHp: 5700,
+        radius: 35,
+        shape: 'solar',
+        fireInterval: 0.24,
+        beamInterval: 4.1,
+        fireCurtain(b, ctx, bullets) {
+          // 日冕快慢交替爆裂波
+          const arms = 14;
+          const phase = b.age * 1.05;
+          for (let i = 0; i < arms; i++) {
+            const a = phase + (Math.PI * 2 * i) / arms;
+            const waveSpd = 88 + Math.sin(i * 3 + b.age * 4) * 52;
+            bullets.spawn(b.x, b.y, Math.cos(a) * waveSpd, Math.sin(a) * waveSpd, BULLET_KIND.E_ORANGE, 10, 8.2, 0, 0);
+          }
+        },
+        spawnBeams(b, ctx, lasers) {
+          // 横向双层日冕扫描线
+          const ys = [360, 560, 740];
+          ys.forEach((ly) => {
+            lasers.push({ x: 0, y: ly + (Math.random() - 0.5) * 60, angle: 0, width: 20, warn: 1.15, active: 0.44, color: '#ff6d00' });
+          });
+        },
+      },
+      {
+        id: 'night_butterfly',
+        name: '夜樱幽蝶',
+        color: '#ff80ab',
+        accent: '#b388ff',
+        baseHp: 6750,
+        radius: 34,
+        shape: 'butterfly',
+        fireInterval: 0.15,
+        beamInterval: 4.0,
+        fireCurtain(b, ctx, bullets) {
+          // 蝴蝶双翼对称交错弹幕
+          const n = 5;
+          for (let i = 0; i < n; i++) {
+            const spread = 0.22 + Math.sin(b.age * 2.2) * 0.45 + i * 0.19;
+            const spd = 80 + i * 24;
+            bullets.spawn(b.x, b.y, Math.cos(Math.PI * 0.5 + spread) * spd, Math.sin(Math.PI * 0.5 + spread) * spd, BULLET_KIND.E_ACID_PINK, 10, 8.0, 0, 0);
+            bullets.spawn(b.x, b.y, Math.cos(Math.PI * 0.5 - spread) * spd, Math.sin(Math.PI * 0.5 - spread) * spd, BULLET_KIND.E_MAGENTA, 10, 8.0, 0, 0);
+          }
+        },
+        spawnBeams(b, ctx, lasers) {
+          // 两侧夹击贯穿线
+          lasers.push({ x: 110, y: 0, angle: Math.PI * 0.46, width: 16, warn: 1.1, active: 0.44, color: '#ff80ab' });
+          lasers.push({ x: WORLD_W - 110, y: 0, angle: Math.PI * 0.54, width: 16, warn: 1.1, active: 0.44, color: '#ff80ab' });
+          lasers.push({ x: b.x, y: b.y, angle: Math.PI * 0.5, width: 22, warn: 1.25, active: 0.46, color: '#ff1744' });
+        },
+      },
+    ];
 
     // =========================================================================
     // 8. CORE GAME ENGINE
@@ -1992,6 +2251,12 @@
         this.bossTimer = 0;
         this.waveSeq = 0;
         this.phaseIndex = 0;
+        this.bossState = 'NONE'; // 'NONE' | 'CLEAR' | 'ENTER' | 'FIGHT'
+        this.bossClearTimer = 0;
+        this.bossDefeatCount = 0;
+        this.enemyHpTier = 0;
+        this.majorBoss = null;   // 当前在场的大型 Boss 实例
+        this.lasers = [];        // 贯穿屏幕预警/激活激光束列表
         this.stressMode = false;
         this.stressTimer = 0;
 
@@ -2049,6 +2314,7 @@
           fireRateMul: rateBuff,
           cdMul: 1,
           dmgMul: slot.stats.dmgMul * dmgBuff,
+          globalDmgMul: 1,
           dmgBonusMul: 1,
           extraShots: 0,
           pierceBonus: 0,
@@ -2081,9 +2347,16 @@
         this.maxBulletsSeen = 0;
         this.waveTimer = 0.35;
         this.casterTimer = 2.6;
-        this.bossTimer = 24.0;
+        this.bossTimer = 38.0; // 首只大型 Boss 在约 38 秒后清场登场
         this.waveSeq = 0;
         this.phaseIndex = 0;
+        this.bossState = 'NONE';
+        this.bossClearTimer = 0;
+        this.bossDefeatCount = 0;
+        this.enemyHpTier = 0;
+        this.majorBoss = null;
+        this.lasers = [];
+        document.getElementById('boss-hud').classList.remove('show');
         this.stressMode = false;
         this.moveState = 'FOLLOW';
         this.targetX = WORLD_W * 0.5;
@@ -2095,7 +2368,7 @@
         document.getElementById('btn-stress').classList.remove('active');
         this.hideAllOverlays();
         this.mode = 'PLAYING';
-        this.showPhaseBanner('道中前段 · 妖精编队来袭');
+        // 已移除道中提示词，仅保留 Boss 击败与敌人 Tier 升级提示
         this.syncHUD();
       }
 
@@ -2291,18 +2564,36 @@
         const grid = document.getElementById('char-grid');
         grid.innerHTML = '';
         CHARACTER_SLOTS.forEach((slot, idx) => {
+          const unlocked = saveData.unlockedChars.includes(slot.id);
           const card = document.createElement('div');
-          card.className = 'char-card' + (idx === this.selectedCharIdx ? ' selected' : '');
+          card.className = 'char-card'
+            + (idx === this.selectedCharIdx && unlocked ? ' selected' : '')
+            + (!unlocked ? ' locked' : '');
           card.innerHTML = `
             <div class="char-icon">${slot.icon}</div>
             <div class="char-name">${slot.name}</div>
             <div class="char-desc">${slot.desc}</div>
+            ${unlocked ? '' : `<div class="char-lock">🔒 ${slot.unlockPrice} 金币</div>`}
           `;
           card.addEventListener('click', () => {
             sfx.unlock();
-            sfx.beep(520, 0.04, 'sine', 0.05);
-            this.selectedCharIdx = idx;
-            this.buildCharSelectUI();
+            if (unlocked) {
+              sfx.beep(520, 0.04, 'sine', 0.05);
+              this.selectedCharIdx = idx;
+              this.buildCharSelectUI();
+            } else if (saveData.gold >= slot.unlockPrice) {
+              saveData.gold -= slot.unlockPrice;
+              saveData.unlockedChars.push(slot.id);
+              writeSaveData(saveData);
+              this.selectedCharIdx = idx;
+              sfx.levelUp();
+              this.syncMetaGoldUI();
+              this.buildCharSelectUI();
+              this.showPhaseBanner(`✨ 已解锁角色：${slot.name}`);
+            } else {
+              sfx.hurt();
+              this.showPhaseBanner(`需要 ${slot.unlockPrice} 金币解锁（当前 ${saveData.gold}）`);
+            }
           });
           grid.appendChild(card);
         });
@@ -2357,15 +2648,27 @@
 
         if (targetPhase !== this.phaseIndex) {
           this.phaseIndex = targetPhase;
-          if (targetPhase === 1) this.showPhaseBanner('道中后段 · 弹幕密度上升');
-          if (targetPhase === 2) this.showPhaseBanner('符卡狂潮 · 构筑清场阶段！');
         }
 
-        const hpScale = 1 + t * 0.026;
+        // 每次击败大型 Boss 后，所有普通敌人血量提升一个级别（×1.45^tier）
+        const tierMul = Math.pow(1.45, this.enemyHpTier);
+        const hpScale = (1 + t * 0.024) * tierMul;
 
-        // 1) 东方传统道中编队波次（从上方/左上/右上成列划入）
+        // 大型 Boss 出场期间暂停常规刷怪
+        if (this.bossState !== 'NONE') {
+          if (this.stressMode) {
+            this.stressTimer -= dt;
+            if (this.stressTimer <= 0 && this.bullets.count < 2050) {
+              this.stressTimer = 0.25;
+              this.injectStressBullets(220);
+            }
+          }
+          return;
+        }
+
+        // 1) 东方传统道中编队波次（密度已放缓，给走位与 Boss 战留出呼吸空间）
         this.waveTimer -= dt;
-        const waveInterval = this.phaseIndex === 0 ? 2.6 : (this.phaseIndex === 1 ? 1.85 : 1.15);
+        const waveInterval = this.phaseIndex === 0 ? 3.4 : (this.phaseIndex === 1 ? 2.65 : 2.05);
         if (this.waveTimer <= 0 && this.enemies.count < GAME_CONFIG.MAX_ENEMIES - 16) {
           this.waveTimer = waveInterval;
           this.waveSeq++;
@@ -2374,22 +2677,22 @@
 
           if (form === 0) {
             // 妖精弧线编队：从左上或右上鱼贯入场横扫
-            const n = this.phaseIndex === 2 ? 7 : 5;
+            const n = this.phaseIndex === 2 ? 5 : 4;
             for (let i = 0; i < n; i++) {
-              const startX = side > 0 ? -24 - i * 34 : WORLD_W + 24 + i * 34;
+              const startX = side > 0 ? -24 - i * 38 : WORLD_W + 24 + i * 38;
               const startY = 80 + i * 16;
               this.enemies.spawn(startX, startY, 0, 22 * hpScale, 115, 11, 2, 0, 0, 140 + (i % 3) * 32, side, 6.0);
             }
           } else if (form === 1) {
             // S型俯冲刺客编队：对称从上方两侧切入
-            const n = this.phaseIndex >= 1 ? 4 : 3;
+            const n = this.phaseIndex >= 2 ? 4 : 3;
             for (let i = 0; i < n; i++) {
               const tx = 90 + (WORLD_W - 180) * (i / Math.max(1, n - 1));
               this.enemies.spawn(tx, -28 - i * 24, 2, 34 * hpScale, 92, 13, 4, 2, tx, 210, i % 2 === 0 ? 1 : -1, 5.5);
             }
           } else {
             // 左右双翼悬停妖精：降落到中上方阵位后停留发射环形/扇形弹
-            const pairs = this.phaseIndex === 2 ? 3 : 2;
+            const pairs = 2;
             for (let i = 0; i < pairs; i++) {
               const tx = 110 + (WORLD_W - 220) * (i / Math.max(1, pairs - 1));
               const ty = 135 + (i % 2) * 55;
@@ -2398,9 +2701,9 @@
           }
         }
 
-        // 2) 中期起追加上方悬停弹幕蝶妖
+        // 2) 中期起追加上方悬停弹幕蝶妖（频率放缓）
         this.casterTimer -= dt;
-        const casterCd = this.phaseIndex === 0 ? 5.2 : (this.phaseIndex === 1 ? 3.2 : 1.7);
+        const casterCd = this.phaseIndex === 0 ? 6.8 : (this.phaseIndex === 1 ? 4.8 : 3.2);
         if (this.casterTimer <= 0 && this.enemies.count < GAME_CONFIG.MAX_ENEMIES - 8) {
           this.casterTimer = casterCd;
           const tx = 75 + Math.random() * (WORLD_W - 150);
@@ -2408,13 +2711,16 @@
           this.enemies.spawn(tx, -30, 1, 78 * hpScale, 120, 16, 6, 1, tx, ty, Math.random() < 0.5 ? 1 : -1, 8.5);
         }
 
-        // 3) 阶段符卡核心（Boss 级魔法阵悬停中上方，编织几何花瓣弹幕）
+        // 3) 触发大型 Boss 登场流程：清场停火 -> 敌机飞离 -> Boss 飞入交战
         this.bossTimer -= dt;
         if (this.bossTimer <= 0) {
-          this.bossTimer = this.phaseIndex === 2 ? 14.0 : 28.0;
-          const bx = WORLD_W * 0.5 + (Math.random() - 0.5) * 80;
-          this.enemies.spawn(bx, -45, 3, 460 * hpScale, 80, 26, 22, 3, WORLD_W * 0.5, 195, 1, 18.0);
-          this.showPhaseBanner('✦ 符卡核心降临！');
+          this.bossState = 'CLEAR';
+          this.bossClearTimer = 1.65;
+          // 柔和清除敌弹，避免切场时无解撞弹
+          for (let bi = this.bullets.count - 1; bi >= 0; bi--) {
+            if (this.bullets.owner[bi] === 1) this.bullets.removeAt(bi);
+          }
+          // 静默进入清场阶段，突出 Boss 登场画面
         }
 
         // 压测模式持续维持 ~2000 发同屏弹幕
@@ -2447,6 +2753,8 @@
       }
 
       updatePlayerShooting(dt) {
+        // 大型 Boss 登场清场与飞入阶段：玩家停止攻击
+        if (this.bossState === 'CLEAR' || this.bossState === 'ENTER') return;
         const p = this.player;
         p.fireTimer -= dt;
         if (p.fireTimer > 0) return;
@@ -2456,7 +2764,7 @@
         const aimAng = -Math.PI / 2;
         const shots = 1 + p.extraShots;
         const spread = 0.085;
-        const dmg = GAME_CONFIG.BASE_BULLET_DMG * p.dmgMul * p.dmgBonusMul;
+        const dmg = GAME_CONFIG.BASE_BULLET_DMG * p.dmgMul * p.dmgBonusMul * p.globalDmgMul;
         const kind = p.pierceBonus > 0 ? BULLET_KIND.P_LIME : BULLET_KIND.P_CYAN;
 
         for (let i = 0; i < shots; i++) {
@@ -2687,6 +2995,123 @@
         });
       }
 
+      updateMajorBossAndLasers(dt) {
+        // 1) 更新现有激光束（预警线 -> 闪亮激活判定伤害）
+        const p = this.player;
+        for (let i = this.lasers.length - 1; i >= 0; i--) {
+          const l = this.lasers[i];
+          if (l.warn > 0) {
+            l.warn -= dt;
+            if (l.warn <= 0) sfx.laserFire();
+          } else {
+            l.active -= dt;
+            if (l.active <= 0) {
+              this.lasers.splice(i, 1);
+              continue;
+            }
+            // 点到直线距离检测玩家是否停留在激活激光区域内
+            const cosA = Math.cos(l.angle);
+            const sinA = Math.sin(l.angle);
+            const px = p.x - l.x;
+            const py = p.y - l.y;
+            const distLine = Math.abs(px * (-sinA) + py * cosA);
+            if (distLine <= l.width * 0.5 + GAME_CONFIG.PLAYER_HITBOX_R) {
+              this.damagePlayer(14);
+            }
+          }
+        }
+
+        // 2) Boss 阶段状态机
+        if (this.bossState === 'CLEAR') {
+          this.bossClearTimer -= dt;
+          if (this.bossClearTimer <= 0 || (this.enemies.count === 0 && this.bossClearTimer < 1.1)) {
+            this.enemies.clear();
+            const def = BOSS_DEFS[this.bossDefeatCount % BOSS_DEFS.length];
+            const tierMul = Math.pow(1.45, this.enemyHpTier);
+            const hp = Math.round(def.baseHp * tierMul);
+            this.majorBoss = {
+              def,
+              x: WORLD_W * 0.5,
+              y: -70,
+              targetY: 175,
+              hp,
+              maxHp: hp,
+              age: 0,
+              fireTimer: 0.7,
+              beamTimer: 2.2,
+              flash: 0,
+            };
+            this.bossState = 'ENTER';
+            // Boss 血条与名字已在顶部显示，不额外弹横幅
+            document.getElementById('boss-name').textContent = `Lv.${this.enemyHpTier + 1} ${def.name}`;
+            document.getElementById('boss-hud').classList.add('show');
+          }
+        } else if (this.bossState === 'ENTER' && this.majorBoss) {
+          const mb = this.majorBoss;
+          mb.y += (mb.targetY - mb.y) * Math.min(1, dt * 3.0);
+          if (Math.abs(mb.y - mb.targetY) < 4) {
+            mb.y = mb.targetY;
+            this.bossState = 'FIGHT';
+          }
+        } else if (this.bossState === 'FIGHT' && this.majorBoss) {
+          const mb = this.majorBoss;
+          mb.age += dt;
+          if (mb.flash > 0) mb.flash -= dt;
+          mb.x = WORLD_W * 0.5 + Math.sin(mb.age * 0.58) * 130;
+          mb.y = mb.targetY + Math.cos(mb.age * 0.9) * 20;
+
+          mb.fireTimer -= dt;
+          if (mb.fireTimer <= 0) {
+            mb.fireTimer = mb.def.fireInterval;
+            mb.def.fireCurtain(mb, this, this.bullets);
+          }
+
+          mb.beamTimer -= dt;
+          if (mb.beamTimer <= 0) {
+            mb.beamTimer = mb.def.beamInterval;
+            sfx.laserWarn();
+            mb.def.spawnBeams(mb, this, this.lasers);
+          }
+
+          document.getElementById('boss-hp-fill').style.width = `${Math.max(0, (mb.hp / mb.maxHp) * 100)}%`;
+          document.getElementById('boss-hp-text').textContent = `${Math.ceil(mb.hp)} / ${mb.maxHp}`;
+        }
+      }
+
+      damageMajorBoss(amount) {
+        if (!this.majorBoss || this.bossState !== 'FIGHT') return;
+        const mb = this.majorBoss;
+        mb.hp -= amount;
+        mb.flash = 0.06;
+        if (mb.hp <= 0) {
+          const bx = mb.x;
+          const by = mb.y;
+          const bName = mb.def.name;
+          this.spawnBurst(bx, by, 28, 2);
+          this.spawnBurst(bx, by, 20, 3);
+          sfx.nova();
+          // 必掉宝盒 + 大量金币 + 经验
+          this.gems.spawn(bx, by, 0, 2);
+          for (let i = -2; i <= 2; i++) {
+            this.gems.spawn(bx + i * 18, by + 10, Math.round(16 * this.goldMul), 1);
+          }
+          // 清除敌弹与激光
+          this.lasers = [];
+          for (let bi = this.bullets.count - 1; bi >= 0; bi--) {
+            if (this.bullets.owner[bi] === 1) this.bullets.removeAt(bi);
+          }
+          // 击败 Boss 后全体敌人生命提升一个级别
+          this.bossDefeatCount++;
+          this.enemyHpTier++;
+          this.majorBoss = null;
+          this.bossState = 'NONE';
+          this.bossTimer = 52.0; // 下次大型 Boss 间隔
+          this.kills++;
+          document.getElementById('boss-hud').classList.remove('show');
+          this.showPhaseBanner(`✔ 击破 ${bName}！敌军生命等级提升至 Tier ${this.enemyHpTier + 1}`);
+        }
+      }
+
       triggerGameOver() {
         this.mode = 'GAMEOVER';
         this.syncMetaGoldUI();
@@ -2726,21 +3151,36 @@
         this.grid.clear();
         this.grid.insertAll(this.enemies.x, this.enemies.y, this.enemies.count);
 
-        // 调用已获得技能的插件化 onUpdate
-        const skillCtx = {
-          time: this.time,
-          bullets: this.bullets,
-          enemies: this.enemies,
-          damageEnemy: (ei, dmg, silent) => this.damageEnemy(ei, dmg, silent),
-          spawnBurst: (x, y, c, col) => this.spawnBurst(x, y, c, col),
-        };
-        for (const id in p.skills) {
-          const def = SKILL_MAP.get(id);
-          if (def && def.onUpdate) def.onUpdate(p, dt, p.skills[id], skillCtx);
+        // 调用已获得技能的插件化 onUpdate（清场/登场阶段停火）
+        if (this.bossState !== 'CLEAR' && this.bossState !== 'ENTER') {
+          const skillCtx = {
+            time: this.time,
+            bullets: this.bullets,
+            enemies: this.enemies,
+            damageEnemy: (ei, dmg, silent) => this.damageEnemy(ei, dmg, silent),
+            spawnBurst: (x, y, c, col) => this.spawnBurst(x, y, c, col),
+          };
+          for (const id in p.skills) {
+            const def = SKILL_MAP.get(id);
+            if (def && def.onUpdate) def.onUpdate(p, dt, p.skills[id], skillCtx);
+          }
         }
+
+        // 处理大型 Boss 状态机与贯穿屏幕预警激光
+        this.updateMajorBossAndLasers(dt);
 
         // 更新敌机编队轨迹与东方风格几何弹幕发射
         for (let i = this.enemies.count - 1; i >= 0; i--) {
+          // Boss 清场阶段：所有敌机停止攻击并迅速飞离画面
+          if (this.bossState === 'CLEAR') {
+            const exC = this.enemies.x[i];
+            this.enemies.x[i] += (exC < WORLD_W * 0.5 ? -440 : 440) * dt;
+            this.enemies.y[i] -= 180 * dt;
+            if (this.enemies.x[i] < -90 || this.enemies.x[i] > WORLD_W + 90 || this.enemies.y[i] < -90) {
+              this.enemies.removeAt(i);
+            }
+            continue;
+          }
           this.enemies.age[i] += dt;
           const age = this.enemies.age[i];
           const pat = this.enemies.pattern[i];
@@ -2888,10 +3328,24 @@
               this.spawnBurst((nx + p.x) * 0.5, (ny + p.y) * 0.5, 2, 2);
             }
           } else {
+            // 我方弹幕优先判定大型 Boss 碰撞
+            let consumed = false;
+            if (this.bossState === 'FIGHT' && this.majorBoss) {
+              const mb = this.majorBoss;
+              const dxB = nx - mb.x;
+              const dyB = ny - mb.y;
+              const rrB = b.r[i] + mb.def.radius;
+              if (dxB * dxB + dyB * dyB <= rrB * rrB) {
+                this.damageMajorBoss(b.dmg[i]);
+                if (b.pierce[i] > 0) b.pierce[i]--;
+                else consumed = true;
+              }
+            }
+            if (consumed) { b.removeAt(i); continue; }
+
             // 我方弹幕 -> 空间哈希 3x3 邻域查询敌人碰撞
             const cx = (nx * invCell) | 0;
             const cy = (ny * invCell) | 0;
-            let consumed = false;
             for (let gy = cy - 1; gy <= cy + 1 && !consumed; gy++) {
               if (gy < 0 || gy >= gRows) continue;
               const rowOff = gy * gCols;
@@ -3087,6 +3541,122 @@
           }
           ctx.fill();
           ctx.stroke();
+        }
+
+        // 4.5 大型 Boss 本体与旋转魔法阵
+        if (this.majorBoss) {
+          const mb = this.majorBoss;
+          const d = mb.def;
+          const r = d.radius;
+          ctx.save();
+          ctx.translate(mb.x, mb.y);
+          // 魔法阵
+          ctx.save();
+          ctx.rotate(this.time * 0.9);
+          ctx.strokeStyle = d.color + '88';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, r + 32, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (Math.PI / 3) * k;
+            const px = Math.cos(a) * (r + 30);
+            const py = Math.sin(a) * (r + 30);
+            if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+
+          // 形态各异的 6 种 Boss 剪影
+          ctx.fillStyle = mb.flash > 0 ? '#ffffff' : '#1b1128';
+          ctx.strokeStyle = mb.flash > 0 ? '#fff' : d.color;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          if (d.shape === 'lotus') {
+            for (let k = 0; k < 8; k++) {
+              const a = (Math.PI / 4) * k;
+              const rr = k % 2 === 0 ? r + 8 : r - 6;
+              if (k === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+              else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+            }
+            ctx.closePath();
+          } else if (d.shape === 'clock') {
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.moveTo(0, 0); ctx.lineTo(0, -r + 6);
+            ctx.moveTo(0, 0); ctx.lineTo(r * 0.55, 4);
+          } else if (d.shape === 'wing' || d.shape === 'butterfly') {
+            ctx.ellipse(-r * 0.9, 0, r * 0.85, r * 0.45, -0.3, 0, Math.PI * 2);
+            ctx.ellipse(r * 0.9, 0, r * 0.85, r * 0.45, 0.3, 0, Math.PI * 2);
+            ctx.fill(); ctx.stroke();
+            ctx.beginPath(); ctx.arc(0, 0, r * 0.58, 0, Math.PI * 2);
+          } else if (d.shape === 'kaleido') {
+            for (let k = 0; k < 6; k++) {
+              const a = (Math.PI / 3) * k + this.time * 0.4;
+              if (k === 0) ctx.moveTo(Math.cos(a) * (r + 5), Math.sin(a) * (r + 5));
+              else ctx.lineTo(Math.cos(a) * (r + 5), Math.sin(a) * (r + 5));
+            }
+            ctx.closePath();
+          } else {
+            // solar
+            for (let k = 0; k < 12; k++) {
+              const a = (Math.PI / 6) * k;
+              const rr = k % 2 === 0 ? r + 10 : r - 4;
+              if (k === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+              else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+            }
+            ctx.closePath();
+          }
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = d.accent;
+          ctx.beginPath();
+          ctx.arc(0, 0, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 4.6 贯穿屏幕预警线与激活激光束
+        if (this.lasers.length > 0) {
+          ctx.save();
+          for (const l of this.lasers) {
+            const cosA = Math.cos(l.angle);
+            const sinA = Math.sin(l.angle);
+            const x1 = l.x - cosA * 1200;
+            const y1 = l.y - sinA * 1200;
+            const x2 = l.x + cosA * 1200;
+            const y2 = l.y + sinA * 1200;
+            if (l.warn > 0) {
+              // 提示预警线（闪烁细虚线）
+              ctx.strokeStyle = l.color;
+              ctx.globalAlpha = 0.35 + 0.4 * Math.abs(Math.sin(this.time * 18));
+              ctx.lineWidth = 2.2;
+              ctx.setLineDash([12, 8]);
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            } else {
+              // 激活高能光束（宽外辉 + 白炽内核）
+              ctx.globalAlpha = Math.min(1, l.active * 3);
+              ctx.strokeStyle = l.color;
+              ctx.lineWidth = l.width;
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+              ctx.stroke();
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = l.width * 0.42;
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+              ctx.stroke();
+            }
+          }
+          ctx.globalAlpha = 1;
+          ctx.restore();
         }
 
         // 5. 技能视觉效果层（环绕卫星、新星冲击波、电弧）
