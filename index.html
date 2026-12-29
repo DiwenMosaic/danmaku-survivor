@@ -762,6 +762,7 @@
               <span id="hud-gold" style="color:#ffe57f;">💰 0</span>
             </div>
             <div class="hud-actions">
+              <button class="icon-btn" id="btn-lang" title="Switch Language / 切换语言">EN</button>
               <button class="icon-btn" id="btn-stress" title="瞬间注入约2000发同屏弹幕测试60FPS性能">压测2000</button>
               <button class="icon-btn" id="btn-mute" title="开关音效">🔊</button>
               <button class="icon-btn" id="btn-pause" title="暂停与参数设置">⏸</button>
@@ -803,7 +804,8 @@
 
       <!-- Start Overlay -->
       <div class="overlay" id="overlay-start">
-        <div class="card-panel">
+        <div class="card-panel" style="position:relative;">
+          <button class="icon-btn" id="btn-lang-start" style="position:absolute; top:14px; right:14px;" title="Switch Language / 切换语言">EN</button>
           <div class="game-title">霓虹潮汐</div>
           <div class="subtitle">
             东方风格纵版弹幕 × 幸存者构筑 · 2000+ 同屏弹幕<br>
@@ -1022,7 +1024,7 @@
     }
 
     function loadSaveData() {
-      const fallback = { gold: 0, spentGold: 0, upgrades: {}, unlockedChars: ['shrine_maiden'] };
+      const fallback = { gold: 0, spentGold: 0, upgrades: {}, unlockedChars: ['shrine_maiden'], lang: 'zh' };
       try {
         const raw = localStorage.getItem(SAVE_KEY);
         if (!raw) return fallback;
@@ -1035,11 +1037,62 @@
           spentGold: Math.max(0, Number(parsed.spentGold) || 0),
           upgrades: parsed.upgrades && typeof parsed.upgrades === 'object' ? parsed.upgrades : {},
           unlockedChars: unlocked,
+          lang: parsed.lang === 'en' ? 'en' : 'zh',
         };
       } catch (e) {
         return fallback;
       }
     }
+
+    // -------------------------------------------------------------------------
+    // Bilingual I18N Dictionary (中文 / English)
+    // -------------------------------------------------------------------------
+    const I18N_EN = {
+      chars: {
+        shrine_maiden: { name: 'Sakura Shrine', desc: 'Yin-Yang · Balanced' },
+        star_witch: { name: 'Starlight Witch', desc: 'Nova Ring · AoE' },
+        lunar_knight: { name: 'Lunar Knight', desc: 'Orbit Guard · Tank' },
+      },
+      upgrades: {
+        hp: { name: 'Max HP', desc: (l) => `Starting HP +${l * 20}` },
+        dmg: { name: 'Spirit Power', desc: (l) => `All Damage +${l * 12}%` },
+        rate: { name: 'Rapid Load', desc: (l) => `Fire Rate +${l * 10}%` },
+        shield: { name: 'Start Shield', desc: (l) => `Start with ${l * 20} Shield` },
+        magnet: { name: 'Magnet Field', desc: (l) => `Pickup Range +${l * 28}px` },
+        greed: { name: 'Fortune Ward', desc: (l) => `Gold Gain +${l * 20}%` },
+      },
+      skills: {
+        multishot: { name: 'Split Volley', cat: 'Pattern', desc: (l) => `Main stream shots +1 (${l + 1} fan spread)` },
+        haste: { name: 'Overclock', cat: 'Offense', desc: (l) => `Fire rate up & skill CD -${l * 12}%` },
+        pierce: { name: 'Pierce Prism', cat: 'Pattern', desc: (l) => `Main shot DMG +${l * 20}% & Pierce +${l}` },
+        homing: { name: 'Quantum Seek', cat: 'Offense', desc: (l) => `Fires ${1 + l} gold homing orbs every 1.1s` },
+        orbit_blade: { name: 'Orbit Blades', cat: 'Summon', desc: (l) => `${1 + l} satellites slice foes & clear enemy bullets` },
+        nova_pulse: { name: 'Nova Pulse', cat: 'AoE Clear', desc: (l) => `Shockwave every ~7.6s clears bullets (R ${115 + l * 28}px, DMG ${42 + l * 22})` },
+        spiral_burst: { name: 'Prism Burst', cat: 'Pattern', desc: (l) => `Releases ${10 + l * 6} lime spiral bullets periodically` },
+        aegis: { name: 'Aegis Shield', cat: 'Defense', desc: (l) => `Max shield ${l * 35}, regen ${(1.5 + l * 1.25).toFixed(2)}/s` },
+        magnet: { name: 'Gravity Well', cat: 'Defense', desc: (l) => `Pickup range +${l * 45}px & heal 25% Max HP` },
+        chain_arc: { name: 'Chain Arc', cat: 'AoE Clear', desc: (l) => `Strikes ${1 + l} random foes with lightning each sec` },
+        damage_amp: { name: 'Power Amp', cat: 'Offense', desc: (l) => `All weapon & skill damage +${l * 15}%` },
+      },
+      bosses: {
+        crimson_lotus: 'Crimson Lotus',
+        chrono_clock: 'Chrono Clock',
+        azure_wing: 'Azure Wing',
+        prism_kaleido: 'Prism Kaleido',
+        solar_corona: 'Solar Corona',
+        night_butterfly: 'Night Butterfly',
+      },
+    };
+    function isEn() { return saveData.lang === 'en'; }
+    function tText(zh, en) { return isEn() ? en : zh; }
+    function tCharName(slot) { return isEn() ? (I18N_EN.chars[slot.id]?.name || slot.name) : slot.name; }
+    function tCharDesc(slot) { return isEn() ? (I18N_EN.chars[slot.id]?.desc || slot.desc) : slot.desc; }
+    function tBossName(def) { return isEn() ? (I18N_EN.bosses[def.id] || def.name) : def.name; }
+    function tSkillName(def) { return isEn() ? (I18N_EN.skills[def.id]?.name || def.name) : def.name; }
+    function tSkillCat(def) { return isEn() ? (I18N_EN.skills[def.id]?.cat || def.category) : def.category; }
+    function tSkillDesc(def, lvl) { return isEn() ? (I18N_EN.skills[def.id]?.desc(lvl) || def.describe(lvl)) : def.describe(lvl); }
+    function tUpgName(def) { return isEn() ? (I18N_EN.upgrades[def.id]?.name || def.name) : def.name; }
+    function tUpgDesc(def, lvl) { return isEn() ? (I18N_EN.upgrades[def.id]?.desc(lvl) || def.desc(lvl)) : def.desc(lvl); }
 
     function writeSaveData(data) {
       try {
@@ -2278,6 +2331,7 @@
 
         this.resetPlayer();
         this.bindEvents();
+        this.applyLanguage();
         this.buildCharSelectUI();
         this.syncMetaGoldUI();
         this.resizeCanvas();
@@ -2513,6 +2567,27 @@
           }
         });
 
+        // 中英双语切换按钮（首页卡片右上角 & 局内顶部工具栏共用）
+        const toggleLanguage = () => {
+          sfx.unlock();
+          sfx.beep(600, 0.04, 'sine', 0.04);
+          saveData.lang = isEn() ? 'zh' : 'en';
+          writeSaveData(saveData);
+          this.applyLanguage();
+          this.buildCharSelectUI();
+          if (!document.getElementById('overlay-upgrades').classList.contains('hidden')) {
+            this.renderUpgradesUI();
+          }
+          if (this.mode === 'LEVELUP' && this._currentChoices) {
+            this.renderLevelUpChoices(this._currentChoices);
+          }
+          if (this.majorBoss) {
+            document.getElementById('boss-name').textContent = `Lv.${this.enemyHpTier + 1} ${tBossName(this.majorBoss.def)}`;
+          }
+        };
+        document.getElementById('btn-lang').addEventListener('click', toggleLanguage);
+        document.getElementById('btn-lang-start').addEventListener('click', toggleLanguage);
+
         // 2000 弹幕极限压测开关
         document.getElementById('btn-stress').addEventListener('click', () => {
           sfx.unlock();
@@ -2560,6 +2635,117 @@
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
 
+      applyLanguage() {
+        const en = isEn();
+        document.documentElement.lang = en ? 'en' : 'zh-CN';
+        const label = en ? '中文' : 'EN';
+        document.getElementById('btn-lang').textContent = label;
+        const startLangBtn = document.getElementById('btn-lang-start');
+        if (startLangBtn) startLangBtn.textContent = label;
+        document.getElementById('btn-stress').textContent = en ? 'Test 2K' : '压测2000';
+
+        // Start screen
+        const startPanel = document.getElementById('overlay-start');
+        startPanel.querySelector('.game-title').textContent = en ? 'NEON SWARM' : '霓虹潮汐';
+        startPanel.querySelector('.subtitle').innerHTML = en
+          ? 'Touhou-style Vertical Bullet Hell × Survivor<br>Top-down formations, Graze for XP, Build-driven clear'
+          : '东方风格纵版弹幕 × 幸存者构筑 · 2000+ 同屏弹幕<br>敌机自上方编队进场，贴弹擦弹攒经验，后期技能清场';
+        const goldBanner = startPanel.querySelector('.gold-banner');
+        goldBanner.firstChild.textContent = en ? '💰 Gold: ' : '💰 持有金钱：';
+        document.getElementById('btn-start').textContent = en ? 'Start Game' : '开始游戏';
+        document.getElementById('btn-open-upgrades').textContent = en ? '✨ Meta Upgrades' : '✨ 永久强化';
+        startPanel.querySelector('.hint-line').innerHTML = en
+          ? 'Mouse / Touch to guide · Vertical auto-fire + Graze<br>Tap <strong>Test 2K</strong> to stress-test 2000 bullets'
+          : '鼠标 / 触屏引导移动 · 传统纵版正上方射击 + 擦弹判定<br>点击右上角 <strong>压测2000</strong> 可立即测试极限弹幕帧率';
+
+        // Upgrades overlay
+        const upgPanel = document.getElementById('overlay-upgrades');
+        upgPanel.querySelector('div[style*="21px"]').textContent = en ? 'Permanent Upgrades' : '角色永久强化';
+        upgPanel.querySelector('.gold-banner').firstChild.textContent = en ? '💰 Available Gold: ' : '💰 可用金钱：';
+        document.getElementById('btn-reset-upgrades').textContent = en ? '↺ Reset All (Full Refund)' : '↺ 重置强化（全额退还金钱）';
+        document.getElementById('btn-close-upgrades').textContent = en ? 'Back to Home' : '返回首页';
+
+        // Chest overlay
+        const chestPanel = document.getElementById('overlay-chest');
+        chestPanel.querySelector('div[style*="22px"]').textContent = en ? 'Boss Treasure Opened!' : '开启符卡宝盒！';
+        document.getElementById('btn-close-chest').textContent = en ? 'Claim All' : '全部收下';
+
+        // Level-up overlay
+        const lvlPanel = document.getElementById('overlay-levelup');
+        lvlPanel.querySelector('div[style*="21px"]').textContent = en ? 'Choose a Skill Upgrade' : '选择一项技能强化';
+        lvlPanel.querySelector('.hint-line').textContent = en ? 'Click a card or press keys 1–4' : '点击卡片或按数字键 1–4 选择';
+
+        // Pause overlay
+        const pausePanel = document.getElementById('overlay-pause');
+        pausePanel.querySelector('div[style*="22px"]').textContent = en ? 'Paused & Settings' : '暂停与参数配置';
+        pausePanel.querySelector('.subtitle').textContent = en ? 'Live-tune movement catch-up state machine' : '实时调节移动追赶状态机参数';
+        document.getElementById('btn-resume').textContent = en ? 'Resume' : '继续游戏';
+        document.getElementById('btn-restart-pause').textContent = en ? 'Restart' : '重新开始';
+
+        // Game Over overlay
+        const goPanel = document.getElementById('overlay-gameover');
+        goPanel.querySelector('div[style*="24px"]').textContent = en ? 'Defeated' : '防线崩溃';
+        goPanel.querySelector('.subtitle').textContent = en ? 'You held the line against the bullet tide' : '你已在弹幕潮汐中坚持到极限';
+        document.getElementById('btn-restart').textContent = en ? 'Play Again' : '再来一局';
+        document.getElementById('btn-gameover-home').textContent = en ? 'Home / Upgrades' : '返回首页 / 强化';
+
+        // Side wings (desktop)
+        const wings = document.querySelectorAll('.side-wing');
+        if (wings.length >= 2) {
+          wings[0].innerHTML = en
+            ? `<h3>Controls & Movement</h3>
+               <p>Guide directly with mouse cursor or touch.</p>
+               <p style="margin-top:8px;">• <strong style="color:#00f5ff;">FOLLOW</strong>: 1:1 instant tracking nearby.</p>
+               <p>• <strong style="color:#ffd600;">CATCH_UP</strong>: Straight-line chase at max speed on jumps, snaps back on arrival.</p>
+               <h3 style="margin-top:20px;">Bullet Contrast</h3>
+               <div>
+                 <span class="side-chip"><span class="dot" style="background:#00f5ff;"></span>Player Main</span>
+                 <span class="side-chip"><span class="dot" style="background:#76ff03;"></span>Pierce/Burst</span>
+                 <span class="side-chip"><span class="dot" style="background:#b388ff;"></span>AoE/Arc</span>
+                 <span class="side-chip"><span class="dot" style="background:#ff1744;"></span>Enemy Orb</span>
+                 <span class="side-chip"><span class="dot" style="background:#ff6d00;"></span>Enemy Spread</span>
+               </div>`
+            : `<h3>操作与移动状态机</h3>
+               <p>鼠标光标或手指触屏直接控制角色位置。</p>
+               <p style="margin-top:8px;">• <strong style="color:#00f5ff;">FOLLOW 跟随</strong>：近距离 1:1 紧跟光标/手指。</p>
+               <p>• <strong style="color:#ffd600;">CATCH_UP 追赶</strong>：瞬时跳变超阈值时，以预设最快速度直线追赶，途中可随时改向，重合后恢复跟随。</p>
+               <h3 style="margin-top:20px;">弹幕视觉区分</h3>
+               <div>
+                 <span class="side-chip"><span class="dot" style="background:#00f5ff;"></span>我方主弹幕</span>
+                 <span class="side-chip"><span class="dot" style="background:#76ff03;"></span>跟踪/重弹</span>
+                 <span class="side-chip"><span class="dot" style="background:#b388ff;"></span>范围/电弧</span>
+                 <span class="side-chip"><span class="dot" style="background:#ff1744;"></span>敌方弹幕</span>
+                 <span class="side-chip"><span class="dot" style="background:#ff6d00;"></span>敌方扩散弹</span>
+               </div>`;
+          wings[1].innerHTML = en
+            ? `<h3>Performance Engine</h3>
+               <p>• <strong>SoA TypedArray Pools</strong>: 4096 bullets, O(1) swap-remove, zero GC.</p>
+               <p>• <strong>Offscreen Sprite Atlas</strong>: Pre-rendered glow orbs, pure <code>drawImage</code>.</p>
+               <p>• <strong>Spatial Hash Grid</strong>: 48px uniform grid for fast collision checks.</p>
+               <h3 style="margin-top:20px;">Boss Flow</h3>
+               <p>• Clear stage & stop fire</p>
+               <p>• 6 unique bosses & lasers</p>
+               <p>• Chest drops & enemy Tier+</p>`
+            : `<h3>性能引擎架构</h3>
+               <p>• <strong>SoA 类型化数组对象池</strong>：4096 弹幕容量，Swap-Remove 零 GC 回收。</p>
+               <p>• <strong>离屏精灵图集</strong>：预渲染高饱和辉光弹体，热循环纯 <code>drawImage</code> 零 <code>shadowBlur</code>。</p>
+               <p>• <strong>空间哈希网格</strong>：48px 均匀网格加速碰撞检测，复杂度近 O(N)。</p>
+               <h3 style="margin-top:20px;">难度曲线阶段</h3>
+               <p>• 00:00–00:45：前期走位期</p>
+               <p>• 00:45–02:00：中期压力期</p>
+               <p>• 02:00+：后期构筑期（弹幕海）</p>`;
+        }
+
+        // Telemetry labels
+        const tel = document.getElementById('telemetry');
+        if (tel) {
+          const spans = tel.querySelectorAll('span');
+          if (spans[1]?.firstChild) spans[1].firstChild.textContent = en ? 'Bullets: ' : '弹幕: ';
+          if (spans[2]?.firstChild) spans[2].firstChild.textContent = en ? 'Graze: ' : '擦弹: ';
+          if (spans[3]?.firstChild) spans[3].firstChild.textContent = en ? 'State: ' : '状态: ';
+        }
+      }
+
       buildCharSelectUI() {
         const grid = document.getElementById('char-grid');
         grid.innerHTML = '';
@@ -2571,9 +2757,9 @@
             + (!unlocked ? ' locked' : '');
           card.innerHTML = `
             <div class="char-icon">${slot.icon}</div>
-            <div class="char-name">${slot.name}</div>
-            <div class="char-desc">${slot.desc}</div>
-            ${unlocked ? '' : `<div class="char-lock">🔒 ${slot.unlockPrice} 金币</div>`}
+            <div class="char-name">${tCharName(slot)}</div>
+            <div class="char-desc">${tCharDesc(slot)}</div>
+            ${unlocked ? '' : `<div class="char-lock">🔒 ${slot.unlockPrice} ${tText('金币', 'Gold')}</div>`}
           `;
           card.addEventListener('click', () => {
             sfx.unlock();
@@ -2589,10 +2775,10 @@
               sfx.levelUp();
               this.syncMetaGoldUI();
               this.buildCharSelectUI();
-              this.showPhaseBanner(`✨ 已解锁角色：${slot.name}`);
+              this.showPhaseBanner(tText(`✨ 已解锁角色：${tCharName(slot)}`, `✨ Unlocked: ${tCharName(slot)}`));
             } else {
               sfx.hurt();
-              this.showPhaseBanner(`需要 ${slot.unlockPrice} 金币解锁（当前 ${saveData.gold}）`);
+              this.showPhaseBanner(tText(`需要 ${slot.unlockPrice} 金币解锁（当前 ${saveData.gold}）`, `Need ${slot.unlockPrice} Gold (Have ${saveData.gold})`));
             }
           });
           grid.appendChild(card);
@@ -2871,6 +3057,12 @@
         const choices = pool.slice(0, pickCount);
         this._currentChoices = choices;
 
+        this.renderLevelUpChoices(choices);
+        this.mode = 'LEVELUP';
+        document.getElementById('overlay-levelup').classList.remove('hidden');
+      }
+
+      renderLevelUpChoices(choices) {
         const box = document.getElementById('skill-choices');
         box.innerHTML = '';
         choices.forEach((def, idx) => {
@@ -2881,18 +3073,15 @@
             <div class="skill-choice-icon" style="color:${def.color}; border-color:${def.color}55;">${def.icon}</div>
             <div class="skill-choice-meta">
               <div class="skill-choice-head">
-                <span class="skill-choice-name">${idx + 1}. ${def.name} <small style="color:#76ff03;">Lv.${nextLvl}</small></span>
-                <span class="skill-choice-tag">${def.category}</span>
+                <span class="skill-choice-name">${idx + 1}. ${tSkillName(def)} <small style="color:#76ff03;">Lv.${nextLvl}</small></span>
+                <span class="skill-choice-tag">${tSkillCat(def)}</span>
               </div>
-              <div class="skill-choice-desc">${def.describe(nextLvl)}</div>
+              <div class="skill-choice-desc">${tSkillDesc(def, nextLvl)}</div>
             </div>
           `;
           card.addEventListener('click', () => this.selectLevelUpSkill(def.id));
           box.appendChild(card);
         });
-
-        this.mode = 'LEVELUP';
-        document.getElementById('overlay-levelup').classList.remove('hidden');
       }
 
       selectLevelUpSkill(id) {
@@ -2926,19 +3115,21 @@
           const id = ownedUpgradable[idx];
           this.grantSkill(id);
           const def = SKILL_MAP.get(id);
-          upgraded.push({ icon: def.icon, name: def.name, lvl: this.player.skills[id] });
+          upgraded.push({ id: def.id, icon: def.icon, name: def.name, lvl: this.player.skills[id] });
           if (this.player.skills[id] >= def.maxLevel) {
             ownedUpgradable.splice(idx, 1);
           }
         }
 
         const box = document.getElementById('chest-rewards');
-        box.innerHTML = `<div class="chest-row"><span style="font-size:20px;">💰</span><div><strong>大量金钱 +${bonusGold}</strong><div style="font-size:10px;color:#d6c78d;">已永久存入首页金库</div></div></div>`;
+        box.innerHTML = `<div class="chest-row"><span style="font-size:20px;">💰</span><div><strong>${tText('大量金钱', 'Bonus Gold')} +${bonusGold}</strong><div style="font-size:10px;color:#d6c78d;">${tText('已永久存入首页金库', 'Saved permanently to Home Vault')}</div></div></div>`;
         if (upgraded.length > 0) {
           upgraded.forEach((u) => {
+            const def = SKILL_MAP.get(u.id);
+            const sName = def ? tSkillName(def) : u.name;
             const row = document.createElement('div');
             row.className = 'chest-row';
-            row.innerHTML = `<span style="font-size:20px;">${u.icon}</span><div><strong>${u.name} 升至 Lv.${u.lvl}</strong><div style="font-size:10px;color:#a9bcde;">来自宝盒的已有技能强化</div></div>`;
+            row.innerHTML = `<span style="font-size:20px;">${u.icon}</span><div><strong>${sName} → Lv.${u.lvl}</strong><div style="font-size:10px;color:#a9bcde;">${tText('来自宝盒的已有技能强化', 'Upgraded owned skill from chest')}</div></div>`;
             box.appendChild(row);
           });
         } else {
@@ -2946,7 +3137,7 @@
           this.earnGold(extraGold);
           const row = document.createElement('div');
           row.className = 'chest-row';
-          row.innerHTML = `<span style="font-size:20px;">✨</span><div><strong>已有技能已满级，折算金钱 +${extraGold}</strong></div>`;
+          row.innerHTML = `<span style="font-size:20px;">✨</span><div><strong>${tText(`已有技能已满级，折算金钱 +${extraGold}`, `All owned skills maxed, +${extraGold} Gold`)}</strong></div>`;
           box.appendChild(row);
         }
 
@@ -2975,11 +3166,11 @@
           item.className = 'upgrade-item';
           item.innerHTML = `
             <div class="upgrade-head">
-              <span>${def.icon} ${def.name}</span>
+              <span>${def.icon} ${tUpgName(def)}</span>
               <span style="color:#76ff03;">${cur}/${def.maxLevel}</span>
             </div>
-            <div class="upgrade-desc">${cur > 0 ? def.desc(cur) : def.desc(1) + '（未购）'}</div>
-            <button class="upgrade-buy" ${canBuy ? '' : 'disabled'}>${isMax ? '已满级' : `💰 ${cost} 购买`}</button>
+            <div class="upgrade-desc">${cur > 0 ? tUpgDesc(def, cur) : tUpgDesc(def, 1) + tText('（未购）', ' (Locked)')}</div>
+            <button class="upgrade-buy" ${canBuy ? '' : 'disabled'}>${isMax ? tText('已满级', 'MAX') : `💰 ${cost} ${tText('购买', 'Buy')}`}</button>
           `;
           const btn = item.querySelector('.upgrade-buy');
           btn.addEventListener('click', () => {
@@ -3043,7 +3234,7 @@
             };
             this.bossState = 'ENTER';
             // Boss 血条与名字已在顶部显示，不额外弹横幅
-            document.getElementById('boss-name').textContent = `Lv.${this.enemyHpTier + 1} ${def.name}`;
+            document.getElementById('boss-name').textContent = `Lv.${this.enemyHpTier + 1} ${tBossName(def)}`;
             document.getElementById('boss-hud').classList.add('show');
           }
         } else if (this.bossState === 'ENTER' && this.majorBoss) {
@@ -3108,7 +3299,7 @@
           this.bossTimer = 52.0; // 下次大型 Boss 间隔
           this.kills++;
           document.getElementById('boss-hud').classList.remove('show');
-          this.showPhaseBanner(`✔ 击破 ${bName}！敌军生命等级提升至 Tier ${this.enemyHpTier + 1}`);
+          this.showPhaseBanner(tText(`✔ 击破 ${tBossName(mb.def)}！敌军生命等级提升至 Tier ${this.enemyHpTier + 1}`, `✔ ${tBossName(mb.def)} Defeated! Enemy HP Tier ${this.enemyHpTier + 1}`));
         }
       }
 
